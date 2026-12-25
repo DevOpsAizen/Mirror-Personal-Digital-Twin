@@ -93,7 +93,3 @@ In **Settings**, select **Open Data Folder** to find `config.json`. You can adju
 - **database.py**: Handles all SQLite interactions. Manages the tasks table for file tracking, embeddings for vector storage, and a virtual table for lexical search.
 - **watcher.py**: Implements watchdog observers to detect file system events and submit tasks to the orchestrator, enabling live sync.
 - **search.py**: Combines keyword and semantic results using reciprocal rank fusion.
-
-## Credits and license
-
-Ayush Sharma maintains Mirror Twin, adapted from [Henry Daum's original project](https://github.com/henrydaum/2nd-Brain). See the [MIT license](LICENSE) for the original copyright notice.
