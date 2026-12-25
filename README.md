@@ -1,34 +1,34 @@
-![Mirror Twin - Personal Digital Twin by Ayush Sharma](docs/mirror-twin.svg)
+![Mirror Twin by Ayush Sharma](docs/mirror-twin.svg)
 
 # Mirror Twin
 
 Maintained by **[Ayush Sharma](https://github.com/DevOpsAizen)**
 
-Mirror Twin is a Windows desktop app for finding documents, images and screenshots by what you remember about them. Search for an exact phrase or describe the file in your own words, such as `the blue logo we rejected`.
+Mirror Twin is a Windows desktop app that searches files in folders you choose. It builds a local index of file paths and readable text. Optional tools let you extract text from images, search by meaning and ask an AI model about your results.
 
-![Choose folders, index locally, then search by keyword or meaning](docs/search-flow.svg)
+![Choose folders, build a local index and search it](docs/search-flow.svg)
 
 ## Features
 
-### Hybrid Search
-Combines **Lexical Search** (exact keyword matching via SQLite FTS5) with **Semantic Search** (meaning-based matching via SentenceTransformers). This allows you to find an "invoice from last week" even if you don't remember the file name.
-* **How to use:** Type naturally into the search bar. You can use specific keywords (e.g., `invoice_2024.pdf`) or natural language descriptions (e.g., `"the blue logo design we rejected"`). Your files have to be processed using OCR and embedding models before they can be available for search. After indexing, lexical search is available anytime and semantic search is available so long as the models are loaded.
+### Keyword and semantic search
 
-### "The Lens" (Passive Screen Capture)
-An optional background service that periodically captures your screen activity, extracts text using Windows native OCR, and creates a searchable timeline of your digital day.
-* **How to use:** Right-click the **System Tray icon** and select **Start Screen Capture** (or toggle it in the Settings tab). The app will silently record your screen at the interval set in your config (default: 15s), and save the photos into a "Screenshots" Data folder, accessible in Settings. To automatically index the screenshots, add the path to this folder to your "Sync Directories", also in Settings. To run a search on this folder specifically, click on the filter button in the search bar and navigate to the folder, then do a normal search.
+Try a file name such as `invoice_2024.pdf` or words from a document. Keyword search uses SQLite FTS5 and works on indexed text without OCR, embedding models or an AI provider. It can return partial matches. A phrase such as `last week` is treated as search text and does not filter files by date.
 
-### Universal Indexing
-Parses and indexes numerous folders with a wide variety of formats including PDF, DOCX, PPTX, code files (`.py`, `.js`, etc.), images (`.png`, `.jpg`), and even Google Drive shortcuts (`.gdoc`) *(the full list is available below)*.
-* **How to use:** Go to the **Settings** tab (or edit `config.json`) and add your desired folder paths to the `sync_directories` list, and add the extensions you want to `text_extensions` and `image_extensions`. Upon restart, the app will immediately begin scanning these locations for those extensions.
+For meaning-based search, load **Embedding Models** in Settings and let the app index your files. Mirror Twin combines keyword and similarity rankings when matching embeddings are available.
 
-### Real-Time "Watchdog"
-The system monitors your folders for changes. If you add, delete, or edit a file, the index updates instantly without requiring a full manual rescan.
-* **How to use:** Fully automatic. As long as the application is running (even in the tray), your index remains up to date. If the OCR, Embedding, or LLM models are loaded, they will automatically process the files to enable search. You can add or remove folders and extensions as needed.
+### Optional screen capture
+
+Screen capture starts off. When enabled from Settings or the system tray, it checks the monitor under your mouse pointer every 15 seconds by default and saves changed views as timestamped WebP images. To search the words in those images, include the screenshot folder in **Sync Directories**, keep `.webp` enabled and load **Optical Character Recognition (OCR)**. Capture and OCR run separately.
+
+### File indexing and folder monitoring
+
+Mirror Twin scans configured folders and queues changes while the app runs. Search results update as jobs finish. The default document list includes TXT, Markdown, PDF and DOCX. PDFs need an extractable text layer. You can enable additional supported extensions such as `.pptx`, `.csv` and `.py` in Settings. Google Docs shortcuts require Google Drive access and authorization.
 
 ### AI insights
 
-**Privacy.** The search index stays on your computer. Hosted AI requests can send your query, file paths, retrieved text and images to your chosen provider. Review background indexing options before enabling them. Screen capture is optional and may record sensitive information.
+When a language model is loaded, Mirror Twin can generate an answer from your query and search results. It supports LM Studio locally and NVIDIA NIM, AICredits or OpenAI with an API key.
+
+**Privacy.** The index stays on your computer. With a hosted model loaded, searches can send queries, file paths, retrieved passages and images to the provider. Background AI indexing can also send file contents. Screen capture may save sensitive information.
 
 ## Installation
 
@@ -92,7 +92,7 @@ In **Settings**, select **Open Data Folder** to find `config.json`. You can adju
 - **orchestrator.py**: Manages background tasks. Uses a priority queue and thread pool to handle OCR, embedding generation, and LLM analysis without blocking the UI.
 - **database.py**: Handles all SQLite interactions. Manages the tasks table for file tracking, embeddings for vector storage, and a virtual table for lexical search.
 - **watcher.py**: Implements watchdog observers to detect file system events and submit tasks to the orchestrator, enabling live sync.
-- **search.py**: Contains logic for the hybrid lexical/semantic search algorithm, including MMR reranking.
+- **search.py**: Combines keyword and semantic results using reciprocal rank fusion.
 
 ## Credits and license
 
