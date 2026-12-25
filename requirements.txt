@@ -16,7 +16,6 @@ python_pptx==1.0.2
 qtawesome==1.4.0
 Requests==2.32.5
 sentence_transformers==5.1.2
-torch==2.10.0.dev20251124+cu130
 watchdog==4.0.2
 winrt_runtime==3.2.1
 winrt_windows_foundation==3.2.1
@@ -27,3 +26,4 @@ winrt_windows_media_ocr==3.2.1
 winrt_windows_storage==3.2.1
 winrt_windows_storage_streams==3.2.1
 winsdk==1.0.0b10
+keyring==25.7.0

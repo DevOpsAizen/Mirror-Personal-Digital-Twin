@@ -235,6 +235,7 @@ class Database:
 
             # 2. Organize into a clean dictionary
             stats = {
+                "TEXT":  {"PENDING": 0, "DONE": 0, "FAILED": 0},
                 "OCR":   {"PENDING": 0, "DONE": 0, "FAILED": 0},
                 "EMBED": {"PENDING": 0, "DONE": 0, "FAILED": 0},
                 "EMBED_LLM": {"PENDING": 0, "DONE": 0, "FAILED": 0},
@@ -260,6 +261,22 @@ class Database:
                 VALUES (?, ?, ?)
             """, (path, text, model_name))
             self.conn.commit()
+
+    def save_text_index(self, path, chunks, mtime):
+        # The existing insert trigger builds search_index. NULL vectors are
+        # ignored by semantic search and replaced on a later EMBED job.
+        with self.lock, self.conn:
+            state = self.conn.execute(
+                "SELECT status, file_mtime FROM tasks WHERE path=? AND task_type='EMBED'",
+                (path,)).fetchone()
+            if not state or state[1] != mtime:
+                return
+            if state[0] != "DONE":
+                self.conn.execute("DELETE FROM embeddings WHERE path=? AND chunk_index>=0", (path,))
+                self.conn.executemany(
+                    "INSERT INTO embeddings(path,chunk_index,text_content,embedding,model_name) VALUES(?,?,?,NULL,'full-text')",
+                    [(path, i, text) for i, text in chunks])
+            self.conn.execute("UPDATE tasks SET status='DONE' WHERE path=? AND task_type='TEXT'", (path,))
 
     def save_embeddings(self, data):
         with self.lock:

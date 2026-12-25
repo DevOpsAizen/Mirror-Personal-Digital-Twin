@@ -83,8 +83,11 @@ class Orchestrator:
         elif task_type == "EMBED_LLM":
             return self.models['text'].loaded
         elif task_type == "LLM":
+            setting = {"NVIDIA NIM": "nvidia_indexing", "AICredits": "aicredits_indexing"}.get(self.config.get("llm_backend"))
+            if setting and self.config.get(setting) is not True:
+                return False
             return self.models['llm'].loaded
-        elif task_type == "DELETE":
+        elif task_type in ("TEXT", "DELETE"):
             return True
         return False
 
@@ -283,7 +286,9 @@ class Orchestrator:
 
     def _execute_job(self, job: Job):
         try:
-            if job.task_type == "OCR":
+            if job.task_type == "TEXT":
+                self.embed_service.index_text(job.path)
+            elif job.task_type == "OCR":
                 # Exit early, task stays pending for next time.
                 if not self.models['ocr'].loaded:
                     return
@@ -296,7 +301,7 @@ class Orchestrator:
 
             elif job.task_type == "LLM":
                 # Exit early, task stays pending for next time.
-                if not self.models['llm'].loaded:
+                if not self.is_model_available("LLM"):
                     return
                 success = self.llm_service.run(job)
                 if success:

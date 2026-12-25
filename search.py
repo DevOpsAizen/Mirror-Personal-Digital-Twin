@@ -2,6 +2,7 @@ import logging
 import os
 import numpy as np
 import re
+from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 
 logger = logging.getLogger("SearchEngine")
@@ -31,7 +32,15 @@ class SearchEngine:
                 return []
 
             # - Using the updated unpack (path, content, rank)
-            rows = self.db.search_lexical(cleaned, limit=limit)
+            words = list(dict.fromkeys(cleaned.split()))[:48]
+            rows = self.db.search_lexical(" ".join(f'"{w}"' for w in words), limit=limit)
+            # A complete question rarely appears word for word in a passage.
+            if len(words) > 1 and (not rows or query.strip().endswith("?")):
+                stop = set("a an the what which who where when why how is are was were do does did can could would should i we you my me your in on from to for of by it this that and or about explain please tell according pdf document file".split())
+                terms = [w for w in words if w not in stop]
+                if terms:
+                    alternatives = self.db.search_lexical(" OR ".join(f'"{w}"' for w in terms), limit=limit)
+                    rows = list(dict.fromkeys(rows + alternatives))[:limit]
             
             results = []
             for path, content, source, rank in rows:
@@ -177,7 +186,7 @@ class SearchEngine:
                     
                     # Folder Filter
                     if folder_filter and folder_filter != "All":
-                        if not os.path.normpath(path).startswith(os.path.normpath(folder_filter)):
+                        if not Path(os.path.normpath(path)).is_relative_to(Path(os.path.normpath(folder_filter))):
                             continue
 
                     # Source Filter
@@ -216,6 +225,16 @@ class SearchEngine:
                                 target_dict[path] = res
                                 target_dict[path]['num_hits'] = accumulated_hits
                 
+                # Keep a single table row per file, with extra passages for the AI.
+                for hit in raw_results:
+                    best = processed_text.get(hit['path'])
+                    if not best or hit['content'] == best['content']:
+                        continue
+                    if source_filter and not source_filter.get(hit['source'].upper(), False):
+                        continue
+                    extra = best.setdefault('passages', [])
+                    if len(extra) < 2 and hit['content'] not in extra:
+                        extra.append(hit['content'])
                 return list(processed_text.values()), list(processed_image.values())
 
             for stream in streams:

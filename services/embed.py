@@ -23,6 +23,17 @@ class EmbedService:
         chunk_overlap = config.get('chunk_overlap', 64)
         self.text_splitter = RecursiveTokenSplitter(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
+    def index_text(self, path):
+        """Populate SQLite full-text search without invoking a model."""
+        before = Path(path).stat().st_mtime
+        chunks = process_text_file(Path(path), get_drive_service(self.config),
+                                   self.config, self.text_splitter)
+        if not chunks:
+            raise ValueError("No readable text found")
+        if Path(path).stat().st_mtime != before:
+            return  # The watcher will queue the newer revision.
+        self.db.save_text_index(path, chunks, before)
+
     def run_batch(self, jobs, batch_type):
         """
         Process a list of jobs.

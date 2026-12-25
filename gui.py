@@ -14,7 +14,9 @@ from collections import deque
 # Internal
 from guiWorkers import SearchWorker, StatsWorker, ModelToggleWorker, DatabaseActionWorker, LLMWorker, SearchFacts
 from Parsers import get_drive_service
-from main import backend_setup, CONFIG_DATA
+from main import APP_NAME, backend_setup, CONFIG_DATA
+from services.llmClass import OpenAILLM, PROVIDERS, DEFAULT_MODELS, save_api_key, validate_endpoint, LLMError
+from PySide6.QtWidgets import QComboBox
 # Qt
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -175,7 +177,7 @@ class AdvancedSearchDialog(QDialog):
         self.chk_ocr.setChecked(self.source_filter.get("OCR", True))
         self.chk_ocr.setCursor(Qt.PointingHandCursor)
         
-        self.chk_embed = QCheckBox("EMBED")
+        self.chk_embed = QCheckBox("Text / EMBED")
         self.chk_embed.setChecked(self.source_filter.get("EMBED", True))
         self.chk_embed.setCursor(Qt.PointingHandCursor)
         
@@ -364,7 +366,7 @@ class ResultDetailsDialog(QDialog):
         self.accept()
 
 class MainWindow(QMainWindow):
-    """The main application window for Second Brain, which includes the system tray window."""
+    """The main application window for Mirror Personal Digital Twin, which includes the system tray window."""
     # Must define the log_signal in order for the log info page to update from other threads
     log_signal = Signal(str)
 
@@ -377,11 +379,12 @@ class MainWindow(QMainWindow):
         self.config = None
 
         self.workers = []
+        self.api_test_done.connect(self.show_api_result)
         self.attached_file_path = None
         self.folder_filter = None  # None means "Search Everything"
         self.source_filter = {"OCR": True, "EMBED": True, "LLM": True}
         
-        self.setWindowTitle("Second Brain")
+        self.setWindowTitle(APP_NAME)
         self.resize(900, 600)
         self.icon_path = str(BASE_DIR / "icon.ico")
         self.setWindowIcon(QIcon(self.icon_path))
@@ -888,6 +891,9 @@ class MainWindow(QMainWindow):
         s_llm = fmt_stat("LLM", "llm", stats.get("LLM", {}))
         # Final Assembly with nice spacing
         msg = f"FILES: {total_files:,}    |    {s_ocr}    |    {s_emb}    |    {s_llm}"        
+        text_jobs = stats.get("TEXT", {})
+        if text_jobs:
+            msg += f"    |    TEXT: {text_jobs['DONE']}/{sum(text_jobs.values())}"
         self.status_bar.showMessage(msg)
 
     @Slot(str)
@@ -949,20 +955,69 @@ class MainWindow(QMainWindow):
             attachment = self.find_attachment()
             self.set_attachment(attachment)
 
+    def ensure_folder_indexed(self, folder):
+        from PySide6.QtWidgets import QMessageBox
+        target = Path(folder)
+        if not target.is_dir() or self.watcher._is_ignored_path(folder):
+            QMessageBox.warning(self, "Folder unavailable", "Choose an existing folder outside ignored directories.")
+            return False
+        roots = self.config["sync_directories"]
+        if any(target.is_relative_to(Path(root)) for root in roots if root):
+            return True
+        choice = QMessageBox.question(
+            self, "Index this folder?",
+            f"Add {folder} to Sync Directories?\n\n"
+            "Mirror will index supported files and watch subfolders. "
+            "AI questions send matching passages to the configured provider. "
+            "If background AI indexing is enabled, it may also send files automatically.",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+        if choice != QMessageBox.Yes:
+            return False
+        try:
+            import tempfile
+            config_path = DATA_DIR / "config.json"
+            saved = json.loads(config_path.read_text())
+            saved["sync_directories"] = [*roots, folder]
+            with tempfile.NamedTemporaryFile(mode="w", dir=DATA_DIR, delete=False) as handle:
+                json.dump(saved, handle, indent=4)
+            os.replace(handle.name, config_path)
+        except (OSError, ValueError):
+            QMessageBox.warning(self, "Settings", "Could not save this folder. Check access to the data directory.")
+            return False
+        self.config["sync_directories"] = saved["sync_directories"]
+        self.config_widgets["sync_directories"].setText(str(saved["sync_directories"]))
+        self.watcher.add_directory(folder)
+        self.llm_output.setPlainText("Indexing this folder. Check the TEXT count below before asking a question.")
+        self.results_tabs.setCurrentWidget(self.rag_page)
+        return True
+
     def handle_filter(self):
         """Opens the Advanced Search Dialog."""
         # Open dialog with current state
         dialog = AdvancedSearchDialog(self.folder_filter, self.source_filter, self)  # Don't ask me why self is last
         if dialog.exec():
-            # Retrieve new state
+            if dialog.folder_path and not self.ensure_folder_indexed(dialog.folder_path):
+                return
             self.folder_filter = dialog.folder_path
             self.source_filter = dialog.source_filter
-            # Update Button Visuals
+            self.config["search_folder"] = self.folder_filter
             self.update_filter_icon()
+            try:
+                import tempfile
+                path = DATA_DIR / "config.json"
+                saved = json.loads(path.read_text())
+                saved["search_folder"] = self.folder_filter
+                with tempfile.NamedTemporaryFile(mode="w", dir=DATA_DIR, delete=False) as f:
+                    json.dump(saved, f, indent=4)
+                os.replace(f.name, path)
+            except (OSError, ValueError):
+                self.status_bar.showMessage("Folder filter applied for this session only.", 5000)
 
     def update_filter_icon(self):
         """Updates the filter button to show active/inactive state."""
         # Check if any source is disabled (False)
+        self.search_input.setPlaceholderText(
+            f"Ask about {Path(self.folder_filter).name}" if self.folder_filter else "Search")
         sources_modified = not all(self.source_filter.values())
         
         # Filter is active if: Folder is set OR Sources are modified
@@ -1000,6 +1055,8 @@ class MainWindow(QMainWindow):
         # Initialize data class to coordinate critical search information
         searchfacts = SearchFacts(query=query, attachment_path=self.attached_file_path, folder_filter=self.folder_filter, source_filter=self.source_filter)
         # 1. Clear UI immediately (Instant feedback)
+        if self.models["llm"].loaded:
+            self.results_tabs.setCurrentWidget(self.rag_page)
         self.btn_send.setIcon(self.send_spin_icon)
         self.doc_table.setRowCount(0)
         self.image_list.clear()
@@ -1015,7 +1072,7 @@ class MainWindow(QMainWindow):
                     except: pass
                     # self.status_bar.showMessage("Stopping previous search...")
                     w.stop()
-                    self.workers.remove(w)
+                    w.finished.connect(lambda worker=w: self.cleanup_worker(worker))
         # 3. Initialize Streaming Worker - does the actual search
         worker = SearchWorker(self.search_engine, searchfacts)
         # 4. Connect the split signals that return the results
@@ -1027,6 +1084,7 @@ class MainWindow(QMainWindow):
             # Start RAG after search completes. Happens after because RAG needs search results.
             worker.finished.connect(lambda: self.start_rag_generation(searchfacts))
         else:
+            self.llm_output.setPlainText(getattr(self.models["llm"], "load_error", "") or "Load the LLM in Settings to enable AI Insights.")
             # If no LLM, reset the send button when SearchWorker is done.
             worker.finished.connect(lambda: self.btn_send.setIcon(self.send_icon))
         # 6. Start the worker!    
@@ -1094,8 +1152,17 @@ class MainWindow(QMainWindow):
                     try: w.finished.disconnect()
                     except: pass
                     w.stop()
-                    self.workers.remove(w)
+                    w.finished.connect(lambda worker=w: self.cleanup_worker(worker))
+        if searchfacts.folder_filter and not any((searchfacts.text_search_results,
+                searchfacts.image_search_results, searchfacts.text_attachment, searchfacts.image_attachment)):
+            self.llm_output.setPlainText(
+                f"No matching passages in {searchfacts.folder_filter}. "
+                "Check the TEXT count and keep EMBED checked for text documents. "
+                "Try a keyword from the file or clear the folder filter for general AI answers.")
+            self.btn_send.setIcon(self.send_icon)
+            return
         # B. Clear Output
+        self.llm_output.setPlainText("Waiting for the AI provider...")
         self.accumulated_markdown = ""
         # C. Start the Worker
         worker = LLMWorker(self.models['llm'], searchfacts, self.config)
@@ -1200,6 +1267,7 @@ class MainWindow(QMainWindow):
         """Creates the system tray icon and menu with actions. Should probably be higher up."""
         self.tray_icon = QSystemTrayIcon(self)
         self.tray_icon.setIcon(QIcon(self.icon_path))
+        self.tray_icon.setToolTip(APP_NAME)
         self.tray_menu = QMenu()
         custom_style = f"""
             QMenu {{
@@ -1319,6 +1387,8 @@ class MainWindow(QMainWindow):
 
     def start(self):
         self.orchestrator, self.watcher, self.search_engine, self.models, self.config = backend_setup()
+        self.folder_filter = self.config.get("search_folder")
+        self.update_filter_icon()
         self.create_settings_page()
         self.update_button_states()
         self.show()
@@ -1429,8 +1499,19 @@ class MainWindow(QMainWindow):
         # Filter this list to hide internal keys!
         ignored_keys = ['quality_weight'] 
         for key, value in self.config.items():
-            if key not in ignored_keys:
+            if key in CONFIG_DATA and key not in ignored_keys:
                 self.add_config_row(key, value)
+                if key == "llm_backend":
+                    self.add_config_row("api_key", "")
+        self.config_widgets["llm_backend"].currentTextChanged.connect(self.change_provider)
+
+        self.test_button = self.add_live_setting_row(
+            "Test API Connection", "Sends only 'Reply with OK' using the fields above. Save separately after testing.",
+            self.test_api, color=TEXT_MAIN)
+        self.test_button.setText("Test API")
+        self.api_result = QLabel("")
+        self.api_result.setWordWrap(True)
+        self.settings_layout.addWidget(self.api_result)
 
         self.settings_layout.addSpacing(20)
         
@@ -1444,7 +1525,10 @@ class MainWindow(QMainWindow):
             QPushButton:hover {{ text-decoration: underline; background-color: {hover_tint}; }}
         """)
         def save_and_restart():
-            self.save_config()
+            if not self.test_button.isEnabled():
+                return
+            if not self.save_config():
+                return
             self.status_bar.showMessage("Reloading backend...", 5000)
             self.restart()
         btn_save.clicked.connect(save_and_restart)
@@ -1466,11 +1550,84 @@ class MainWindow(QMainWindow):
         btn_quit.setCursor(Qt.PointingHandCursor)
         self.settings_layout.addWidget(btn_quit, 0, Qt.AlignCenter)
 
+    api_test_done = Signal(str)
+
+    def test_api(self):
+        provider = self.config_widgets["llm_backend"].currentText()
+        if provider not in PROVIDERS:
+            self.api_result.setText("Select a hosted provider first.")
+            return
+        key = self.key_input.text().strip()
+        if key and os.getenv(PROVIDERS[provider][2]):
+            self.api_result.setText("An environment key is active. Clear the key field to test it.")
+            return
+        url = self.config_widgets["llm_base_url"].text().strip()
+        try:
+            validate_endpoint(provider, url)
+        except LLMError as exc:
+            self.api_result.setText(str(exc))
+            return
+        client = OpenAILLM(self.config_widgets["llm_model_name"].text(), key,
+                           provider=provider, base_url=url)
+        self.test_button.setEnabled(False)
+        self.api_result.setText("Waiting for NVIDIA (up to 4 minutes)..." if provider == "NVIDIA NIM" else "Testing connection...")
+
+        def check():
+            try:
+                if not client.load():
+                    raise LLMError(client.load_error)
+                for _ in client.stream("Reply with OK"):
+                    pass
+                result = "Connection successful. Received a streamed response."
+            except LLMError as exc:
+                result = str(exc)
+            except Exception:
+                result = "Connection test failed."
+            finally:
+                client.unload()
+            self.api_test_done.emit(result)
+
+        threading.Thread(target=check, daemon=True).start()
+
+    def show_api_result(self, result):
+        self.test_button.setEnabled(True)
+        self.api_result.setText(result)
+
+    def change_provider(self, provider):
+        self.api_result.clear()
+        self.key_input.clear()
+        self.key_input.setEnabled(provider in PROVIDERS)
+        self.config_widgets["llm_base_url"].setText(PROVIDERS[provider][0] if provider in PROVIDERS else "")
+        self.config_widgets["llm_model_name"].setText(DEFAULT_MODELS.get(provider, ""))
+
     def save_config(self):
         """Reads values from UI inputs and writes to config.json"""        
-        # Update self.config from the UI fields stored.
+        updated = self.config.copy()
+        provider = self.config_widgets["llm_backend"].currentText()
+        if provider in PROVIDERS:
+            try:
+                validate_endpoint(provider, self.config_widgets["llm_base_url"].text())
+                key = self.key_input.text().strip()
+                if key:
+                    if os.getenv(PROVIDERS[provider][2]):
+                        self.status_bar.showMessage("An environment key is active. Clear the key field or update the environment.", 9000)
+                        return False
+                    save_api_key(provider, key)
+                    self.key_input.clear()
+            except LLMError as exc:
+                self.status_bar.showMessage(str(exc), 9000)
+                return False
+            except Exception:
+                self.status_bar.showMessage("Could not save API key in Windows Credential Manager.", 9000)
+                return False
         for key, widget in self.config_widgets.items():
+            if key == "llm_backend":
+                updated[key] = provider
+                continue
             val = widget.text().strip()
+            if key in ("llm_model_name", "llm_base_url"):
+                updated[key] = val
+                continue
             # 1. Handle Booleans
             if val.lower() == 'true':
                 val = True
@@ -1483,12 +1640,14 @@ class MainWindow(QMainWindow):
                 except (ValueError, SyntaxError):
                     # 3. Fallback to string if it's just plain text
                     pass
-            self.config[key] = val
+            updated[key] = val
         # Write to file.
         try:
             with open(DATA_DIR / "config.json", "w") as f:
-                json.dump(self.config, f, indent=4)
+                json.dump(updated, f, indent=4)
+            self.config = updated
             self.status_bar.showMessage("Configuration saved.", 5000)
+            return True
         except Exception as e:
             self.status_bar.showMessage(f"Failed to save config: {e}", 5000)
 
@@ -1565,8 +1724,11 @@ class MainWindow(QMainWindow):
         text_layout = QVBoxLayout()
         text_layout.setSpacing(2)
         text_layout.setAlignment(Qt.AlignVCenter)
-        title = CONFIG_DATA[key][0]
-        subtitle = CONFIG_DATA[key][1]
+        if key == "api_key":
+            title = "API Key"
+            subtitle = "Stored in Windows Credential Manager. Leave blank to keep it. Environment variables take priority."
+        else:
+            title, subtitle = CONFIG_DATA[key][:2]
         t = QLabel(title)
         t.setFont(QFont("Segoe UI", 11, QFont.Bold))
         t.setStyleSheet("border: none; background: transparent;")
@@ -1577,7 +1739,16 @@ class MainWindow(QMainWindow):
         text_layout.addWidget(t)
         text_layout.addWidget(s)
         # Input
-        inp = QLineEdit(str(value))
+        if key == "llm_backend":
+            inp = QComboBox()
+            inp.addItems([*PROVIDERS, "LM Studio"])
+            inp.setCurrentText(value)
+        else:
+            inp = QLineEdit(str(value))
+        if key == "api_key":
+            inp.setEchoMode(QLineEdit.Password)
+            inp.setEnabled(self.config["llm_backend"] in PROVIDERS)
+            self.key_input = inp
         inp.setStyleSheet(f"""
             background-color: {BG_INPUT}; 
             border: 0px solid {OUTLINE}; 
@@ -1587,7 +1758,8 @@ class MainWindow(QMainWindow):
         """)
         inp.setCursor(Qt.IBeamCursor)
         # Store for saving later
-        self.config_widgets[key] = inp
+        if key != "api_key":
+            self.config_widgets[key] = inp
         # Assemble
         layout.addLayout(text_layout, 1)
         layout.addWidget(inp)

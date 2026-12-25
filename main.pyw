@@ -4,6 +4,7 @@ import logging
 import sys
 import json
 import threading
+from services.llmClass import NVIDIA_MODEL, NVIDIA_URL, PROVIDERS, DEFAULT_MODELS
 
 # Setup Logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -34,8 +35,11 @@ CONFIG_DATA = {  # setting name: (display name, description, default value, gui 
     "embed_text_model_name":   ("Text Embedder Model Name",     "Good options include: 'BAAI/bge-small-en-v1.5', 'BAAI/bge-large-en-v1.5', and 'BAAI/bge-m3'.", "BAAI/bge-small-en-v1.5"),
     "embed_image_model_name":  ("Image Embedder Model Name.",    "Good options include: 'clip-ViT-B-32', 'clip-ViT-B-16', and 'clip-ViT-L-14'.", "clip-ViT-B-32"),
     "embed_use_cuda":          ("GPU Acceleration",             "Whether or not to use NVIDIA CUDA + GPU for embedding tasks (if available). Provides a considerable speedup.", True),
-    "llm_backend":             ("LLM Backend",                  "Source for the LLM. Options: 'OpenAI' or 'LM Studio'.", "LM Studio"),
-    "llm_model_name":          ("LLM Name",                     "Name for a model to use from the LLM backend.", "gemma-3-4b-it"),
+    "llm_backend": ("API Provider", "Hosted requests include your query, retrieved text, file paths and images.", "NVIDIA NIM"),
+    "llm_base_url": ("Base URL", "Use the selected provider's official API endpoint.", NVIDIA_URL),
+    "llm_model_name": ("Model ID", "Exact model identifier from the API provider.", NVIDIA_MODEL),
+    "aicredits_indexing": ("AICredits Background Indexing", "Set True to send queued documents and images to AICredits for summaries. Uses credits.", False),
+    "nvidia_indexing": ("NVIDIA Background Indexing", "Set True to send queued documents and images to NVIDIA for summaries. May incur charges.", False),
     "llm_context_length":      ("Context Length",               "The maximum number of tokens the LLM can process at once. Depends on the LLM backend and model.", 4096),
     "llm_temperature":         ("Temperature",                  "Degree of randomness in LLM responses.", 0.7),
     "llm_system_prompt":       ("System Prompt",                "Basic instructions given to LLM for AI Insights.", "Summarize all of the results and cite your sources."),
@@ -65,7 +69,10 @@ def load_config(file_path):
     # 3. Load the file (now guaranteed to exist)
     try:
         with open(file_path, 'r') as config_file:
-            return json.load(config_file)
+            saved = json.load(config_file)
+            if saved.get("llm_backend") != "NVIDIA NIM":
+                saved.setdefault("llm_base_url", PROVIDERS.get(saved.get("llm_backend"), ("",))[0])
+            return DEFAULT_CONFIG | saved
     except json.JSONDecodeError:
         print(f"Error: {file_path} is corrupted. Loading defaults.")
         return DEFAULT_CONFIG
@@ -88,15 +95,11 @@ def initialize_models(config):
     from services.llmClass import LMStudioLLM, OpenAILLM
     if config['llm_backend'] == "LM Studio":
         models['llm'] = LMStudioLLM(config['llm_model_name'])
-    elif config['llm_backend'] == "OpenAI":
-        import keyring
-        api_key = keyring.get_password("SecondBrain", "OPENAI_API_KEY")
-        if not api_key:
-            api_key = os.environ.get("OPENAI_API_KEY")
-            logger.info("Got OpenAI API Key from environmental variable.")
-        else:
-            logger.info("Got OpenAI API Key from keyring.")
-        models['llm'] = OpenAILLM(config['llm_model_name'], api_key)
+    else:
+        provider = config["llm_backend"]
+        models["llm"] = OpenAILLM(config["llm_model_name"], provider=provider, base_url=config["llm_base_url"])
+        if provider in DEFAULT_MODELS:
+            models["llm"].load()
     # Screenshotter
     logger.info("Initializing Screenshotter")
     from services.screenshotterClass import Screenshotter
@@ -128,13 +131,17 @@ def backend_setup():
 
     return orchestrator, watcher, search_engine, models, config
 
+APP_NAME = "Mirror Personal Digital Twin"
+
 def main():
-    logger.info("--- Starting Second Brain (PySide6) ---")
+    logger.info("Starting %s", APP_NAME)
     from gui import MainWindow
     from PySide6.QtWidgets import QApplication
     
     # 1. Setup PySide6 Application
     app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
     
     # Prevent the app from quitting when the window is closed (Key for Tray apps!)
     app.setQuitOnLastWindowClosed(False)
@@ -149,6 +156,7 @@ def main():
     
     # 6. Clean Shutdown
     logger.info("Shutdown sequence initiated...")
+    window.stats_thread.stop()
     window.watcher.stop()
     window.orchestrator.stop()
     for key, model in window.models.items():

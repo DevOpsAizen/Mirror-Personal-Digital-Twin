@@ -14,6 +14,8 @@ class FileWatcherService:
         self.orchestrator = orchestrator
         self.config = config
         self.observer = Observer()
+        self._watch_lock = threading.Lock()
+        self._stopped = False
         # Robustly handle list OR string input
         raw_sync = config.get("sync_directories")
         if isinstance(raw_sync, list):
@@ -29,6 +31,25 @@ class FileWatcherService:
         # logger.info(f"Tracking text extensions: {self.text_extensions}")
 
     def start(self):
+        with self._watch_lock:
+            if not self._stopped:
+                self._start()
+
+    def add_directory(self, folder):
+        def start_folder():
+            with self._watch_lock:
+                if self._stopped or folder in self.watch_dirs:
+                    return
+                self.watch_dirs = [*self.watch_dirs, folder]
+                handler = DebouncedEventHandler(self.orchestrator, self.config, self)
+                self.observer.schedule(handler, folder, recursive=True)
+                if not self.observer.is_alive():
+                    self.observer.start()
+                # A partial scan must never remove other folders from the index.
+                self._run_initial_scan([folder], cleanup=False)
+        threading.Thread(target=start_folder, daemon=True).start()
+
+    def _start(self):
         # Validate directories before starting
         valid_dirs = []
         for d in self.watch_dirs:
@@ -55,9 +76,11 @@ class FileWatcherService:
         self.observer.start()
 
     def stop(self):
-        if self.observer.is_alive():
-            self.observer.stop()
-            self.observer.join()
+        with self._watch_lock:
+            self._stopped = True
+            if self.observer.is_alive():
+                self.observer.stop()
+                self.observer.join()
         logger.info("Watcher Service stopped.")
 
     def is_valid_file(self, path):
@@ -87,6 +110,10 @@ class FileWatcherService:
         if (ext in self.text_extensions) or (ext in self.image_extensions):
             self.orchestrator.submit_task("EMBED", path, priority=2, mtime=mtime)
         
+        # Full-text search works even when the optional vector models are offline.
+        if ext in self.text_extensions and not self.orchestrator.is_model_available("EMBED"):
+            self.orchestrator.submit_task("TEXT", path, priority=2, mtime=mtime)
+
         # 2. LLM (text and image)
         if (ext in self.text_extensions) or (ext in self.image_extensions):
             self.orchestrator.submit_task("LLM", path, priority=2, mtime=mtime)
@@ -95,7 +122,7 @@ class FileWatcherService:
         if ext in self.image_extensions:
             self.orchestrator.submit_task("OCR", path, priority=2, mtime=mtime)
 
-    def _run_initial_scan(self, valid_dirs):
+    def _run_initial_scan(self, valid_dirs, cleanup=True):
         """Shotgun approach: If file is modified, queue ALL tasks."""
         db_state = self.orchestrator.db.get_all_file_states()  # From the SQL database
         disk_files = set()
@@ -131,6 +158,8 @@ class FileWatcherService:
                     elif abs(mtime - db_state[path]) > 1.0:
                         logger.info(f"[Sync] Found modified → {name}")
                         self._queue_all_tasks(path, mtime)
+        if not cleanup:
+            return
         # Cleanup Ghosts
         for db_path in db_state:
             # 3. If you removed .txt from config, .txt files won't be in disk_files
