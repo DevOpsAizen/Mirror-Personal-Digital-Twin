@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="224" viewBox="0 0 1280 224" role="img">
+  <title>Mirror Twin search workflow by Ayush Sharma</title>
+  <rect width="1280" height="224" rx="22" fill="#0b222e"/>
+  <g fill="none" stroke="#a2edcc" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+    <path d="M173 56h21l9 10h30v33h-60zM173 76h60"/>
+    <ellipse cx="630" cy="58" rx="28" ry="9"/>
+    <path d="M602 58v33c0 12 56 12 56 0V58M602 75c0 12 56 12 56 0"/>
+    <circle cx="1059" cy="71" r="21"/><path d="M1075 87l16 16"/>
+    <path stroke="#579f9b" stroke-width="3" d="M326 76h162m-12-12 12 12-12 12M762 76h162m-12-12 12 12-12 12"/>
+  </g>
+  <g text-anchor="middle" fill="#f3faff" font-family="Segoe UI,Arial,sans-serif" font-size="30" font-weight="600">
+    <text x="203" y="145">Choose folders</text><text x="630" y="145">Index locally</text><text x="1068" y="145">Search</text>
+    <g font-weight="400" font-size="23" fill="#b3cdd8">
+      <text x="203" y="181">Documents and images</text><text x="630" y="181">Text, OCR and embeddings</text><text x="1068" y="181">Keywords or meaning</text>
+    </g>
+  </g>
+</svg>

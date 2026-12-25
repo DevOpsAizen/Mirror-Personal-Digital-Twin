@@ -35,8 +35,8 @@ DATA_DIR = Path(os.getenv('LOCALAPPDATA')) / "2nd Brain"
 
 # --- VISUAL CONSTANTS ---
 # ACCENT_COLOR = "#61afef"   # Blue
-ACCENT_COLOR_2 = "#17616d"   # Second Brain blue
-ACCENT_COLOR = "#cbe3a7"   # Second Brain green
+ACCENT_COLOR_2 = "#17616d"   # Mirror Twin blue
+ACCENT_COLOR = "#cbe3a7"   # Mirror Twin green
 BG_DARK      = "#1e2227"   # Main Background
 BG_LIGHT     = "#282c34"   # Sidebar/Header
 BG_MEDIUM    = "#23272d"
@@ -366,7 +366,7 @@ class ResultDetailsDialog(QDialog):
         self.accept()
 
 class MainWindow(QMainWindow):
-    """The main application window for Mirror Personal Digital Twin, which includes the system tray window."""
+    """The main application window for Mirror Twin, including the system tray."""
     # Must define the log_signal in order for the log info page to update from other threads
     log_signal = Signal(str)
 
@@ -967,7 +967,7 @@ class MainWindow(QMainWindow):
         choice = QMessageBox.question(
             self, "Index this folder?",
             f"Add {folder} to Sync Directories?\n\n"
-            "Mirror will index supported files and watch subfolders. "
+            "Mirror Twin will index supported files and watch subfolders. "
             "AI questions send matching passages to the configured provider. "
             "If background AI indexing is enabled, it may also send files automatically.",
             QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)

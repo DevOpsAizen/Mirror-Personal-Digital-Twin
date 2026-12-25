@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="410" viewBox="0 0 1280 410" role="img">
+  <title>Mirror Twin · Ayush Sharma</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="0.35">
+      <stop stop-color="#081825"/><stop offset="1" stop-color="#103b44"/>
+    </linearGradient>
+    <linearGradient id="bands" x2="1" y2="0.45">
+      <stop stop-color="#76ddef"/><stop offset="1" stop-color="#c5fda4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="410" rx="26" fill="url(#bg)"/>
+  <g fill="#f4faf9" font-family="Segoe UI,Arial,sans-serif">
+    <text x="76" y="91" font-size="22" font-weight="600" letter-spacing="5" fill="#9ee8d6">PERSONAL DIGITAL TWIN</text>
+    <text x="68" y="226" font-size="116" font-weight="700" letter-spacing="-5">Mirror Twin</text>
+    <path stroke="#92d6c2" stroke-width="3" d="M77 306h52"/>
+    <text x="150" y="317" font-size="34">Ayush Sharma</text>
+  </g>
+  <g fill="none" stroke="url(#bands)" stroke-width="3" transform="translate(977 205)">
+    <ellipse rx="54" ry="163" transform="rotate(-55)" opacity="0.93"/>
+    <ellipse rx="56" ry="163" transform="rotate(-50)" opacity="0.88"/>
+    <ellipse rx="58" ry="163" transform="rotate(-45)" opacity="0.83"/>
+    <ellipse rx="60" ry="163" transform="rotate(-40)" opacity="0.78"/>
+    <ellipse rx="62" ry="163" transform="rotate(-35)" opacity="0.73"/>
+    <ellipse rx="64" ry="163" transform="rotate(-30)" opacity="0.68"/>
+    <ellipse rx="66" ry="163" transform="rotate(-25)" opacity="0.63"/>
+    <ellipse rx="68" ry="163" transform="rotate(-20)" opacity="0.58"/>
+    <ellipse rx="70" ry="163" transform="rotate(-15)" opacity="0.53"/>
+    <ellipse rx="72" ry="163" transform="rotate(-10)" opacity="0.48"/>
+    <ellipse rx="74" ry="163" transform="rotate(-5)" opacity="0.43"/>
+    <ellipse rx="76" ry="163" transform="rotate(0)" opacity="0.38"/>
+    <ellipse rx="78" ry="163" transform="rotate(5)" opacity="0.43"/>
+    <ellipse rx="80" ry="163" transform="rotate(10)" opacity="0.48"/>
+    <ellipse rx="82" ry="163" transform="rotate(15)" opacity="0.53"/>
+    <ellipse rx="84" ry="163" transform="rotate(20)" opacity="0.58"/>
+    <ellipse rx="86" ry="163" transform="rotate(25)" opacity="0.63"/>
+    <ellipse rx="88" ry="163" transform="rotate(30)" opacity="0.68"/>
+    <ellipse rx="90" ry="163" transform="rotate(35)" opacity="0.73"/>
+    <ellipse rx="92" ry="163" transform="rotate(40)" opacity="0.78"/>
+    <ellipse rx="94" ry="163" transform="rotate(45)" opacity="0.83"/>
+    <ellipse rx="96" ry="163" transform="rotate(50)" opacity="0.88"/>
+    <ellipse rx="98" ry="163" transform="rotate(55)" opacity="0.93"/>
+  </g>
+  <path fill="#c5fda4" d="M977 157 Q980 202 1013 205 Q980 208 977 253 Q974 208 941 205 Q974 202 977 157"/>
+</svg>

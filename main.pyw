@@ -131,7 +131,7 @@ def backend_setup():
 
     return orchestrator, watcher, search_engine, models, config
 
-APP_NAME = "Mirror Personal Digital Twin"
+APP_NAME = "Mirror Twin"
 
 def main():
     logger.info("Starting %s", APP_NAME)
